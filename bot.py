@@ -35,6 +35,8 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
 logger = logging.getLogger("rayhana")
+# مكتبة httpx تسجل رابط كل طلب إلى تيليجرام، والرابط يحتوي توكن البوت.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 POSTS = [
     {
@@ -130,7 +132,7 @@ def word_count(text):
 
 
 def normalize_post(text):
-    text = (text or "").strip()
+    text = (text or "").replace("**", "").strip()
     text = re.sub(r"^\s*```(?:text|markdown)?\s*", "", text, flags=re.I)
     text = re.sub(r"\s*```\s*$", "", text)
     text = text.strip().strip('"“”')
@@ -158,25 +160,32 @@ async def generate_post(client, post_type, history):
 
 اكتبي فكرة جديدة ومختلفة، مع الالتزام التام بالتعليمات.
 """
-    last_text = ""
+    fallback = None
     for attempt in range(3):
         response = await client.chat.completions.create(
             model=GROQ_MODEL,
             temperature=0.82,
-            max_tokens=650 if post_type["kind"] == "long" else 220,
+            # النموذج يفكر قبل الكتابة، والتفكير يُحسب من نفس الحد.
+            max_completion_tokens=4000 if post_type["kind"] == "long" else 2000,
+            reasoning_effort="low",
+            include_reasoning=False,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": prompt},
             ],
         )
-        last_text = normalize_post(response.choices[0].message.content or "")
-        body = "\n".join(last_text.splitlines()[1:]).strip()
+        choice = response.choices[0]
+        text = normalize_post(choice.message.content or "")
+        body = "\n".join(text.splitlines()[1:]).strip()
         count = word_count(body)
 
-        if post_type["kind"] == "short" and 15 <= count <= 55:
-            return last_text
-        if post_type["kind"] == "long" and 155 <= count <= 205:
-            return last_text
+        # لا نقبل رداً فارغاً أو مقطوعاً في منتصفه
+        if count and choice.finish_reason != "length":
+            if post_type["kind"] == "short" and 15 <= count <= 55:
+                return text
+            if post_type["kind"] == "long" and 155 <= count <= 205:
+                return text
+            fallback = text
 
         prompt += (
             "\nتنبيه مهم: أعد كتابة المنشور مع ضبط طوله بدقة. "
@@ -184,16 +193,20 @@ async def generate_post(client, post_type, history):
                else "اجعله بين 165 و195 كلمة تقريباً.")
         )
 
-    logger.warning(
-        "تعذر ضبط طول المنشور تماماً بعد المحاولات؛ سيتم استخدام آخر صياغة. النوع: %s",
-        post_type["id"],
-    )
-    return last_text
+    if fallback:
+        logger.warning(
+            "تعذر ضبط طول المنشور تماماً بعد المحاولات؛ سيتم استخدام آخر صياغة. النوع: %s",
+            post_type["id"],
+        )
+    return fallback
 
 
 async def publish_post(bot, client, post_type, history):
     try:
         text = await generate_post(client, post_type, history)
+        if not text:
+            logger.error("لم يُنتج النموذج نصاً كاملاً؛ لم يُنشر شيء. النوع: %s", post_type["id"])
+            return
         title = text.splitlines()[0].strip()
 
         # منع إعادة نشر النص نفسه حرفياً
@@ -230,6 +243,17 @@ async def publish_post(bot, client, post_type, history):
         logger.exception("فشل نشر النوع %s", post_type["id"])
 
 
+async def check_channel_access(bot):
+    try:
+        member = await bot.get_chat_member(CHANNEL_ID, bot.id)
+        if member.status == "administrator" and member.can_post_messages:
+            logger.info("البوت مشرف في %s ويستطيع النشر.", CHANNEL_ID)
+        else:
+            logger.error("البوت لا يملك صلاحية النشر في %s.", CHANNEL_ID)
+    except Exception:
+        logger.exception("تعذر التحقق من صلاحية البوت في %s", CHANNEL_ID)
+
+
 async def main():
     token = os.getenv("TELEGRAM_TOKEN", "").strip()
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
@@ -244,6 +268,7 @@ async def main():
     history = load_history()
 
     await bot.initialize()
+    await check_channel_access(bot)
     scheduler = AsyncIOScheduler(timezone=TIMEZONE)
 
     for post_type in POSTS:
@@ -268,6 +293,15 @@ async def main():
     logger.info("عدد المنشورات المحفوظة في السجل: %s", len(history))
 
     try:
+        # نشر فوري للتجربة: PUBLISH_NOW = morning أو noon أو evening أو couples
+        now_id = os.getenv("PUBLISH_NOW", "").strip()
+        if now_id:
+            post_type = next((p for p in POSTS if p["id"] == now_id), None)
+            if post_type:
+                await publish_post(bot, client, post_type, history)
+            else:
+                logger.error("قيمة PUBLISH_NOW غير معروفة: %s", now_id)
+
         await asyncio.Event().wait()
     finally:
         scheduler.shutdown(wait=False)

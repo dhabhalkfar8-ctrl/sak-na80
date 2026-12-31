@@ -22,8 +22,8 @@ TIMEZONE = ZoneInfo("Asia/Riyadh")  # توقيت مكة المكرمة
 GROQ_MODEL = "openai/gpt-oss-120b"
 
 # الختم الثابت أسفل كل منشور
-FOOTER_TEXT = "ܟ•ܝܝܝـ݊ܭܙ̤ߺܢ̇ߺܘ݉ וࡅٜߺܢ̇ߺܘ̈ ועܢ̇ߺבlߺɹɹɹߺܙ̤ߺܘ̈•ܟ"
-FOOTER_URL = "https://t.me/huru_3nvr"
+FOOTER_TEXT = "ܟ•àbu hamzà•ܟ☝🏻"
+FOOTER_URL = "https://t.me/ne3vukk"
 
 # تُحفظ السجلات على Volume /data في Railway إن كان متاحاً.
 DATA_DIR = Path("/data") if Path("/data").is_dir() else Path(".")

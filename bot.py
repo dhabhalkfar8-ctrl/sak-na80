@@ -22,7 +22,7 @@ TIMEZONE = ZoneInfo("Asia/Riyadh")  # توقيت مكة المكرمة
 GROQ_MODEL = "openai/gpt-oss-120b"
 
 # الختم الثابت أسفل كل منشور
-FOOTER_TEXT = "ـية᭚ᬼأم حـمزة الأنـدلسيـ"
+FOOTER_TEXT = "☝🏻أمُ حُٗـم݉زة الأنـدلس٘ـيـۃ"
 FOOTER_URL = "https://t.me/rachachx"
 
 # تُحفظ السجلات على Volume /data في Railway إن كان متاحاً.
